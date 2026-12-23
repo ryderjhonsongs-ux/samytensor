@@ -1,0 +1,56 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "samytensor"
+version = "0.1.0"
+description = "Motor tensorial didáctico y rápido en C11 + ARMv7 NEON/VFPv4 con API Python (ctypes)"
+readme = { file = "README.md", content-type = "text/markdown" }
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [
+    { name = "Samuelito", email = "ryderjhonsongs@gmail.com" },
+]
+maintainers = [
+    { name = "Samuelito", email = "ryderjhonsongs@gmail.com" },
+]
+keywords = [
+    "tensors",
+    "autograd",
+    "neural-networks",
+    "c11",
+    "armv7",
+    "neon",
+    "ctypes",
+    "termux",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Education",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: C",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/ryderjhonsongs-ux/samytensor"
+Repository = "https://github.com/ryderjhonsongs-ux/samytensor.git"
+Issues = "https://github.com/ryderjhonsongs-ux/samytensor/issues"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+samytensor = ["*.so", "*.h", "*.s", "py.typed"]

@@ -1,0 +1,36 @@
+# Copias de seguridad y binarios
+*.bak
+*.so
+*.so.*
+*.dylib
+*.dll
+*.o
+*.obj
+*.a
+*.lib
+
+# Empaquetado y build
+build/
+dist/
+*.egg-info/
+.eggs/
+pip-wheel-metadata/
+
+# Cachés de Python y entornos
+__pycache__/
+*.py[cod]
+*$py.class
+*.orig
+*.rej
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+env/
+
+# Editores / Termux
+.DS_Store
+*.swp
+*.swo
+*~
