@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "samytensor"
-version = "0.1.1"
+version = "0.1.2"
 description = "Motor tensorial didáctico y rápido en C11 + ARMv7 NEON/VFPv4 con API Python (ctypes)"
 readme = { file = "README.md", content-type = "text/markdown" }
 requires-python = ">=3.9"

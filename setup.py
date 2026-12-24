@@ -20,12 +20,15 @@ c_sources = [
     "src/c/ops_scalar.c",
     "src/c/autograd.c",
 ]
-if (IS_ARM32 or IS_ARM64) and not no_neon:
-    c_sources.append("src/c/ops_neon.c")
 
 extra_compile_args = []
 extra_link_args = []
 macros = []
+
+if (IS_ARM32 or IS_ARM64) and not no_neon:
+    c_sources.append("src/c/ops_neon.c")
+else:
+    macros.append(("ST_FORCE_SCALAR_FALLBACK", "1"))
 
 if sys.platform == "win32":
     extra_compile_args = ["/O2", "/std:c11"]
@@ -42,7 +45,7 @@ ext_modules = [
     Extension(
         name="samytensor._libsamytensor",
         sources=[s for s in c_sources if (ROOT / s).exists()],
-        include_dirs=["include", "src/c"],
+        include_dirs=[str(ROOT / "include")],
         define_macros=macros,
         extra_compile_args=extra_compile_args,
         extra_link_args=extra_link_args,
