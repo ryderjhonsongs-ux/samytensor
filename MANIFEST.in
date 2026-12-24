@@ -1,0 +1,7 @@
+include README.md
+include LICENSE
+include Makefile
+include setup.py
+recursive-include include *.h
+recursive-include src/c *.c *.h
+recursive-include src/samytensor *.s *.h *.pyi py.typed

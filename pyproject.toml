@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Motor tensorial didáctico y rápido en C11 + ARMv7 NEON/VFPv4 con API Python (ctypes)"
 readme = { file = "README.md", content-type = "text/markdown" }
 requires-python = ">=3.9"
-license = { text = "MIT" }
+license = "MIT"
 authors = [
     { name = "Samuelito", email = "ryderjhonsongs@gmail.com" },
 ]
@@ -30,7 +30,6 @@ classifiers = [
     "Intended Audience :: Developers",
     "Intended Audience :: Education",
     "Intended Audience :: Science/Research",
-    "License :: OSI Approved :: MIT License",
     "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
@@ -53,4 +52,4 @@ Issues = "https://github.com/ryderjhonsongs-ux/samytensor/issues"
 where = ["src"]
 
 [tool.setuptools.package-data]
-samytensor = ["*.so", "*.h", "*.s", "py.typed"]
+samytensor = ["*.h", "*.s", "py.typed"]
