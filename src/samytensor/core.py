@@ -24,70 +24,74 @@ class _STTensor(ctypes.Structure):
 
 
 def _load_library() -> ctypes.CDLL:
-    lib_path = Path(__file__).resolve().parent / "libsamytensor.so"
-    if not lib_path.exists():
-        raise FileNotFoundError(
-            f"No se encontro {lib_path}. Ejecuta 'make lib' en la raiz de samytensor."
-        )
-    lib = ctypes.CDLL(str(lib_path))
-    c_ctx_p = ctypes.c_void_p
-    c_ten_p = ctypes.POINTER(_STTensor)
-    c_flt_p = ctypes.POINTER(ctypes.c_float)
-
-    lib.st_backend_name.restype = ctypes.c_char_p
-    lib.st_has_neon.restype = ctypes.c_int
-    lib.st_has_fma.restype = ctypes.c_int
-
-    lib.st_ctx_create.argtypes = [ctypes.c_size_t, ctypes.c_size_t]
-    lib.st_ctx_create.restype = c_ctx_p
-    lib.st_ctx_free.argtypes = [c_ctx_p]
-    lib.st_ctx_mark.argtypes = [c_ctx_p]
-    lib.st_ctx_mark.restype = _STMark
-    lib.st_ctx_rewind.argtypes = [c_ctx_p, _STMark]
-    lib.st_ctx_seed.argtypes = [c_ctx_p, ctypes.c_uint32]
-    lib.st_ctx_arena_used.argtypes = [c_ctx_p]
-    lib.st_ctx_arena_used.restype = ctypes.c_size_t
-    lib.st_ctx_arena_cap.argtypes = [c_ctx_p]
-    lib.st_ctx_arena_cap.restype = ctypes.c_size_t
-    lib.st_ctx_tape_len.argtypes = [c_ctx_p]
-    lib.st_ctx_tape_len.restype = ctypes.c_size_t
-
-    lib.st_tensor_zeros.argtypes = [c_ctx_p, ctypes.c_int, ctypes.c_int, ctypes.c_int]
-    lib.st_tensor_zeros.restype = c_ten_p
-    lib.st_tensor_from_data.argtypes = [c_ctx_p, c_flt_p, ctypes.c_int, ctypes.c_int, ctypes.c_int]
-    lib.st_tensor_from_data.restype = c_ten_p
-    lib.st_tensor_randn.argtypes = [c_ctx_p, ctypes.c_int, ctypes.c_int, ctypes.c_float, ctypes.c_int]
-    lib.st_tensor_randn.restype = c_ten_p
-
-    lib.st_tensor_zero_grad.argtypes = [c_ten_p]
-    lib.st_tensor_copy_data.argtypes = [c_ten_p, c_flt_p]
-    lib.st_tensor_copy_grad.argtypes = [c_ten_p, c_flt_p]
-
-    for name in ("st_add", "st_add_bias", "st_mul", "st_matmul", "st_mse_loss"):
-        fn = getattr(lib, name)
-        fn.argtypes = [c_ctx_p, c_ten_p, c_ten_p]
-        fn.restype = c_ten_p
-    lib.st_relu.argtypes = [c_ctx_p, c_ten_p]
-    lib.st_relu.restype = c_ten_p
-    lib.st_tanh.argtypes = [c_ctx_p, c_ten_p]
-    lib.st_tanh.restype = c_ten_p
-    for name in ("st_sigmoid", "st_softmax"):
-        fn = getattr(lib, name)
-        fn.argtypes = [c_ctx_p, c_ten_p]
-        fn.restype = c_ten_p
-    lib.st_cross_entropy_loss.argtypes = [c_ctx_p, c_ten_p, c_ten_p]
-    lib.st_cross_entropy_loss.restype = c_ten_p
-    lib.st_backward.argtypes = [c_ctx_p, c_ten_p]
-    lib.st_backward.restype = ctypes.c_int
-    lib.st_sgd_step.argtypes = [c_ten_p, ctypes.c_float]
-    lib.st_adamw_create.argtypes = [ctypes.c_size_t, ctypes.c_float, ctypes.c_float, ctypes.c_float, ctypes.c_float]
-    lib.st_adamw_create.restype = ctypes.c_void_p
-    lib.st_adamw_free.argtypes = [ctypes.c_void_p]
-    lib.st_adamw_step.argtypes = [ctypes.c_void_p, c_ten_p, ctypes.c_float]
-    return lib
-
+    pkg_dir = Path(__file__).resolve().parent
+    candidates = []
+    for pattern in ("_libsamytensor*.so", "_libsamytensor*.pyd", "_libsamytensor*.dylib"):
+        candidates.extend(sorted(pkg_dir.glob(pattern)))
+    fallback = pkg_dir / "libsamytensor.so"
+    if fallback.exists():
+        candidates.append(fallback)
+    errors = []
+    for candidate in candidates:
+        try:
+            return ctypes.CDLL(str(candidate))
+        except OSError as exc:
+            errors.append(f"{candidate.name}: {exc}")
+    raise FileNotFoundError(
+        f"No se pudo cargar la librería nativa en {pkg_dir}. "
+        f"Ejecuta 'make lib' o compila la extensión con 'python3 setup.py build_ext --inplace'. "
+        f"Detalles: {'; '.join(errors) if errors else 'sin binarios'}"
+    )
 
 _LIB = _load_library()
+_TensorPtr = ctypes.POINTER(_STTensor)
+
+def _bind_sigs(lib: ctypes.CDLL) -> None:
+    void_p = ctypes.c_void_p
+    c_int = ctypes.c_int
+    c_float = ctypes.c_float
+    c_size_t = ctypes.c_size_t
+
+    sigs = {
+        "st_backend_name": ([], ctypes.c_char_p),
+        "st_has_neon": ([], c_int),
+        "st_has_fma": ([], c_int),
+        "st_ctx_create": ([c_size_t, c_int], void_p),
+        "st_ctx_free": ([void_p], None),
+        "st_ctx_seed": ([void_p, ctypes.c_uint64], None),
+        "st_ctx_arena_used": ([void_p], c_size_t),
+        "st_ctx_arena_cap": ([void_p], c_size_t),
+        "st_ctx_mark": ([void_p], _STMark),
+        "st_ctx_rewind": ([void_p, _STMark], None),
+        "st_tensor_zeros": ([void_p, c_int, c_int, c_int], _TensorPtr),
+        "st_tensor_from_data": ([void_p, ctypes.POINTER(c_float), c_int, c_int, c_int], _TensorPtr),
+        "st_tensor_randn": ([void_p, c_int, c_int, c_float, c_int], _TensorPtr),
+        "st_tensor_zero_grad": ([_TensorPtr], None),
+        "st_tensor_copy_data": ([_TensorPtr, ctypes.POINTER(c_float)], None),
+        "st_tensor_copy_grad": ([_TensorPtr, ctypes.POINTER(c_float)], None),
+        "st_add": ([void_p, _TensorPtr, _TensorPtr], _TensorPtr),
+        "st_add_bias": ([void_p, _TensorPtr, _TensorPtr], _TensorPtr),
+        "st_mul": ([void_p, _TensorPtr, _TensorPtr], _TensorPtr),
+        "st_matmul": ([void_p, _TensorPtr, _TensorPtr], _TensorPtr),
+        "st_relu": ([void_p, _TensorPtr], _TensorPtr),
+        "st_tanh": ([void_p, _TensorPtr], _TensorPtr),
+        "st_sigmoid": ([void_p, _TensorPtr], _TensorPtr),
+        "st_softmax": ([void_p, _TensorPtr], _TensorPtr),
+        "st_cross_entropy_loss": ([void_p, _TensorPtr, _TensorPtr], _TensorPtr),
+        "st_mse_loss": ([void_p, _TensorPtr, _TensorPtr], _TensorPtr),
+        "st_backward": ([void_p, _TensorPtr], c_int),
+        "st_sgd_step": ([_TensorPtr, c_float], None),
+        "st_adamw_create": ([c_size_t, c_float, c_float, c_float, c_float], void_p),
+        "st_adamw_step": ([void_p, _TensorPtr, c_float], None),
+        "st_adamw_free": ([void_p], None),
+    }
+    for name, (argtypes, restype) in sigs.items():
+        if hasattr(lib, name):
+            fn = getattr(lib, name)
+            fn.argtypes = argtypes
+            fn.restype = restype
+
+_bind_sigs(_LIB)
 
 
 def backend_info() -> dict[str, Union[str, bool]]:
@@ -176,7 +180,7 @@ class Context:
         requires_grad: bool = False,
         ephemeral: bool = False,
     ) -> Tensor:
-        ptr = _LIB.st_tensor_randn(self._ptr, rows, cols, float(scale), int(requires_grad))
+        ptr = _LIB.st_tensor_randn(self._ptr, rows, cols, ctypes.c_float(scale), int(requires_grad))
         return self._alloc_tensor(ptr, ephemeral=ephemeral)
 
 
@@ -311,7 +315,13 @@ class AdamW:
         self.eps = float(eps)
         self.weight_decay = float(weight_decay)
         self._states = [
-            _LIB.st_adamw_create(t.size, self.beta1, self.beta2, self.eps, self.weight_decay)
+            _LIB.st_adamw_create(
+                        ctypes.c_size_t(t.size),
+                        ctypes.c_float(self.beta1),
+                        ctypes.c_float(self.beta2),
+                        ctypes.c_float(self.eps),
+                        ctypes.c_float(self.weight_decay),
+                    )
             for t in self.params
         ]
         if any(not s for s in self._states):
@@ -319,7 +329,7 @@ class AdamW:
             raise MemoryError("No se pudo crear el estado de AdamW.")
 
     def close(self) -> None:
-        for idx, st in enumerate(self._states):
+        for idx, st in enumerate(getattr(self, "_states", ())):
             if st:
                 _LIB.st_adamw_free(st)
                 self._states[idx] = None
