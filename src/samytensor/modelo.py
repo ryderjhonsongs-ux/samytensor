@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import json
+import random
+from pathlib import Path
+
 from .core import AdamW, Context, Tensor
-from .io import load_weights, save_weights
 
 _ACT_MAP = {
     "tanh": "tanh",
@@ -36,7 +39,10 @@ class Red:
         else:
             if len(activaciones) != n_capas:
                 raise ValueError("activaciones debe tener len(capas) - 1 elementos")
-            acts = [_ACT_MAP.get(a, a) for a in activaciones]
+            malas = [a for a in activaciones if a not in _ACT_MAP]
+            if malas:
+                raise ValueError(f"Activacion desconocida: {malas}. Usa: {[k for k in _ACT_MAP if k]}")
+            acts = [_ACT_MAP[a] for a in activaciones]
 
         self.capas = list(capas)
         self.activaciones = acts
@@ -51,6 +57,8 @@ class Red:
         self.max_ops = int(max_ops) if max_ops is not None else base_ops
 
         self._cerrado = False
+        self._opt: AdamW | None = None
+        self._azar = random.Random(semilla)
         self._construir_contexto_y_pesos()
 
     def _estimar_capacidad(self, n_muestras: int) -> tuple[int, int]:
@@ -134,11 +142,13 @@ class Red:
                 self.sesgos.append(b)
                 self.params.extend([w, b])
 
-    def _forward_en_paso(self, x_t: Tensor) -> Tensor:
+    def _forward_en_paso(self, x_t: Tensor, logits: bool = False) -> Tensor:
         h = x_t
         for i, (w, b) in enumerate(zip(self.pesos, self.sesgos)):
             h = (h @ w).add_bias(b)
             act = self.activaciones[i]
+            if logits and i == len(self.pesos) - 1:
+                act = None
             if act == "tanh":
                 h = h.tanh()
             elif act == "relu":
@@ -160,22 +170,51 @@ class Red:
         vueltas: int = 1000,
         taza: float = 0.01,
         optimizador: str = "adamw",
+        perdida: str = "mse",
+        lote: int | None = None,
     ) -> float:
-        self._asegurar_capacidad(len(x_datos))
-
+        """perdida: "mse" o "cruzada" (la ultima capa debe ser softmax).
+        lote: tamano de mini-lote; se mezclan los datos en cada vuelta."""
         opt_name = optimizador.lower()
-        opt = AdamW(self.params, lr=taza, weight_decay=self.peso_l2) if opt_name == "adamw" else None
+        if opt_name not in ("adamw", "sgd"):
+            raise ValueError("optimizador debe ser 'adamw' o 'sgd'")
+        if perdida not in ("mse", "cruzada"):
+            raise ValueError("perdida debe ser 'mse' o 'cruzada'")
+        if perdida == "cruzada" and self.activaciones[-1] != "softmax":
+            raise ValueError("'cruzada' necesita softmax en la ultima capa")
+        if len(x_datos) != len(y_datos):
+            raise ValueError("x_datos e y_datos deben tener el mismo numero de filas")
+        if lote is not None and lote < 1:
+            raise ValueError("lote debe ser 1 o mas")
+        n = len(x_datos)
+        lote = n if lote is None else min(lote, n)
+        self._asegurar_capacidad(lote)
 
-        x_t = self.ctx.tensor(x_datos)
-        y_t = self.ctx.tensor(y_datos)
+        opt = None
+        if opt_name == "adamw":
+            # Se conserva entre llamadas para no perder el momento
+            if self._opt is None:
+                self._opt = AdamW(self.params, lr=taza, weight_decay=self.peso_l2)
+            opt = self._opt
+            opt.params = self.params
+            opt.lr = float(taza)
 
+        indices = list(range(n))
         ultimo_loss = 0.0
-        try:
-            for _ in range(int(vueltas)):
+        for _ in range(int(vueltas)):
+            if lote < n:
+                self._azar.shuffle(indices)
+            for ini in range(0, n, lote):
+                parte = indices[ini : ini + lote]
+                # Todo se crea dentro del paso: la arena se recicla
                 with self.ctx.step():
+                    x_t = self.ctx.tensor([x_datos[i] for i in parte], ephemeral=True)
+                    y_t = self.ctx.tensor([y_datos[i] for i in parte], ephemeral=True)
                     self._limpiar_gradientes()
-                    pred = self._forward_en_paso(x_t)
-                    loss_t = pred.mse(y_t)
+                    if perdida == "cruzada":
+                        loss_t = self._forward_en_paso(x_t, logits=True).softmax_cross_entropy(y_t)
+                    else:
+                        loss_t = self._forward_en_paso(x_t).mse(y_t)
                     ultimo_loss = float(loss_t.item())
                     loss_t.backward()
                     if opt is not None:
@@ -183,24 +222,39 @@ class Red:
                     else:
                         for p in self.params:
                             p.sgd(taza)
-        finally:
-            if opt is not None:
-                opt.close()
         return ultimo_loss
 
     def predecir(self, x_datos: list[list[float]]) -> list[list[float]]:
         self._asegurar_capacidad(len(x_datos))
-        x_t = self.ctx.tensor(x_datos)
         with self.ctx.step():
-            pred = self._forward_en_paso(x_t)
-            return pred.to_list()
+            x_t = self.ctx.tensor(x_datos, ephemeral=True)
+            return self._forward_en_paso(x_t).to_list()
+
+    def copiar_de(self, otra: Red) -> None:
+        for destino, origen in zip(self.params, otra.params):
+            destino.set_data(origen.to_list())
 
     def guardar(self, ruta: str) -> None:
-        save_weights(ruta, self._exportar_mapa_tensores())
+        datos = {
+            "capas": self.capas,
+            "activaciones": self.activaciones,
+            "pesos": {k: {"data": t.to_list()} for k, t in self._exportar_mapa_tensores().items()},
+        }
+        Path(ruta).write_text(json.dumps(datos), encoding="utf-8")
 
     def cargar(self, ruta: str) -> None:
-        mapa = load_weights(ruta, self.ctx)
-        self._aplicar_mapa_tensores(mapa)
+        datos = json.loads(Path(ruta).read_text(encoding="utf-8"))
+        pesos = datos.get("pesos", datos)  # admite tambien el formato 0.1
+        for nombre, t in self._exportar_mapa_tensores().items():
+            t.set_data(pesos[nombre]["data"])
+
+    @classmethod
+    def abrir(cls, ruta: str) -> Red:
+        """Crea la red completa desde un archivo de guardar()."""
+        datos = json.loads(Path(ruta).read_text(encoding="utf-8"))
+        red = cls(datos["capas"], datos["activaciones"])
+        red.cargar(ruta)
+        return red
 
     def cerrar(self) -> None:
         if not self._cerrado and hasattr(self, "ctx") and self.ctx is not None:

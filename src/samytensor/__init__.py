@@ -10,3 +10,5 @@ __all__ = [
     "save_weights",
 ]
 from .modelo import Red
+
+__all__.append("Red")

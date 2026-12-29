@@ -162,6 +162,27 @@ ST_Tensor *st_cross_entropy_loss(ST_Context *ctx, ST_Tensor *probs, ST_Tensor *t
     return out;
 }
 
+/* Estable numericamente. Cada fila de target puede llevar un peso (REINFORCE). */
+ST_Tensor *st_softmax_cross_entropy(ST_Context *ctx, ST_Tensor *logits, ST_Tensor *target) {
+    if (!ctx || !logits || !target || logits->rows != target->rows || logits->cols != target->cols) return NULL;
+    int req = logits->requires_grad;
+    ST_Tensor *out = st_tensor_zeros(ctx, 1, 1, req);
+    if (!out) return NULL;
+    float loss = 0.0f;
+    for (int r = 0; r < logits->rows; r++) {
+        const float *x = logits->data + (size_t)r * (size_t)logits->cols;
+        const float *t = target->data + (size_t)r * (size_t)logits->cols;
+        float max = x[0], sum = 0.0f;
+        for (int c = 1; c < logits->cols; c++) if (x[c] > max) max = x[c];
+        for (int c = 0; c < logits->cols; c++) sum += expf(x[c] - max);
+        float lse = max + logf(sum);
+        for (int c = 0; c < logits->cols; c++) loss -= t[c] * (x[c] - lse);
+    }
+    out->data[0] = loss / (float)logits->rows;
+    if (req && !tape_push(ctx, ST_OP_SOFTMAX_CE, logits, target, out)) return NULL;
+    return out;
+}
+
 int st_backward(ST_Context *ctx, ST_Tensor *loss) {
     if (!ctx || !loss || !loss->grad || loss->size != 1) return -1;
     loss->grad[0] = 1.0f;
@@ -221,6 +242,19 @@ int st_backward(ST_Context *ctx, ST_Tensor *loss) {
                     if (p > 1.0f - eps) p = 1.0f - eps;
                     a->grad[i] -= scale * (b->data[i] / p);
                 }
+            }
+            break;
+        }
+        case ST_OP_SOFTMAX_CE: {
+            float scale = out->grad[0] / (float)a->rows;
+            for (int r = 0; r < a->rows; r++) {
+                size_t o = (size_t)r * (size_t)a->cols;
+                const float *x = a->data + o, *t = b->data + o;
+                float max = x[0], sum = 0.0f, peso = 0.0f;
+                for (int c = 1; c < a->cols; c++) if (x[c] > max) max = x[c];
+                for (int c = 0; c < a->cols; c++) { sum += expf(x[c] - max); peso += t[c]; }
+                for (int c = 0; c < a->cols; c++)
+                    a->grad[o + c] += scale * (peso * expf(x[c] - max) / sum - t[c]);
             }
             break;
         }

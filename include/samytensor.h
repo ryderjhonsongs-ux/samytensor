@@ -42,7 +42,8 @@ typedef enum {
     ST_OP_SIGMOID,
     ST_OP_SOFTMAX,
     ST_OP_MSE,
-    ST_OP_CROSS_ENTROPY
+    ST_OP_CROSS_ENTROPY,
+    ST_OP_SOFTMAX_CE
 } ST_OpType;
 
 typedef struct {
@@ -93,6 +94,8 @@ ST_Tensor *st_sigmoid(ST_Context *ctx, ST_Tensor *a);
 ST_Tensor *st_softmax(ST_Context *ctx, ST_Tensor *a);
 ST_Tensor *st_mse_loss(ST_Context *ctx, ST_Tensor *pred, ST_Tensor *target);
 ST_Tensor *st_cross_entropy_loss(ST_Context *ctx, ST_Tensor *probs, ST_Tensor *target);
+
+ST_Tensor *st_softmax_cross_entropy(ST_Context *ctx, ST_Tensor *logits, ST_Tensor *target);
 
 int  st_backward(ST_Context *ctx, ST_Tensor *loss);
 void st_sgd_step(ST_Tensor *param, float lr);

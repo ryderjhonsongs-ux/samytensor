@@ -126,38 +126,3 @@ void st_scalar_softmax_bwd(const float *y, const float *dout, float *da, int row
 void st_scalar_sgd(float *p, const float *g, float lr, size_t n) {
     for (size_t i = 0; i < n; i++) p[i] -= lr * g[i];
 }
-#if defined(ST_FORCE_SCALAR_FALLBACK) || !(defined(__ARM_NEON__) || defined(__ARM_NEON) || defined(__aarch64__))
-#include <stddef.h>
-
-const char *st_backend_name(void) { return "Scalar C11 (fallback)"; }
-int st_has_neon(void) { return 0; }
-int st_has_fma(void) { return 0; }
-
-void st_fast_matmul(const float *A, const float *B, float *C,
-                    int M, int N, int K, int transA, int transB, int accum) {
-    for (int i = 0; i < M; ++i) {
-        for (int j = 0; j < N; ++j) {
-            float acc = accum ? C[i * N + j] : 0.0f;
-            for (int k = 0; k < K; ++k) {
-                float a_val = transA ? A[k * M + i] : A[i * K + k];
-                float b_val = transB ? B[j * K + k] : B[k * N + j];
-                acc += a_val * b_val;
-            }
-            C[i * N + j] = acc;
-        }
-    }
-}
-
-void st_fast_add(const float *a, const float *b, float *out, size_t n) { st_scalar_add(a, b, out, n); }
-void st_fast_add_bias(const float *a, const float *bias, float *out, int M, int N) { st_scalar_add_bias(a, bias, out, M, N); }
-void st_fast_mul(const float *a, const float *b, float *out, size_t n) { st_scalar_mul(a, b, out, n); }
-void st_fast_relu(const float *a, float *out, size_t n) { st_scalar_relu(a, out, n); }
-void st_fast_relu_bwd(const float *a, const float *dout, float *da, size_t n) { st_scalar_relu_bwd(a, dout, da, n); }
-void st_fast_sgd(float *p, const float *g, float lr, size_t n) { st_scalar_sgd(p, g, lr, n); }
-void st_fast_tanh(const float *a, float *out, size_t n) { st_scalar_tanh(a, out, n); }
-void st_fast_tanh_bwd(const float *y, const float *dout, float *da, size_t n) { st_scalar_tanh_bwd(y, dout, da, n); }
-void st_fast_sigmoid(const float *a, float *out, size_t n) { st_scalar_sigmoid(a, out, n); }
-void st_fast_sigmoid_bwd(const float *y, const float *dout, float *da, size_t n) { st_scalar_sigmoid_bwd(y, dout, da, n); }
-void st_fast_softmax_row(const float *a, float *out, int rows, int cols) { st_scalar_softmax_row(a, out, rows, cols); }
-void st_fast_softmax_bwd(const float *y, const float *dout, float *da, int rows, int cols) { st_scalar_softmax_bwd(y, dout, da, rows, cols); }
-#endif

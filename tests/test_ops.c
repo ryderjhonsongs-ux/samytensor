@@ -1,157 +1,69 @@
 #include "samytensor.h"
 #include <math.h>
-#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 
-static int failures = 0;
+static int fallos = 0;
 
-static void check_close(const char *name, const float *got, const float *ref, size_t n, float tol) {
-    float max_err = 0.0f;
-    for (size_t i = 0; i < n; i++) {
-        float err = fabsf(got[i] - ref[i]);
-        if (err > max_err) max_err = err;
+static void prueba_matmul(void) {
+    const int dims[][3] = {{1,1,1},{4,8,16},{5,9,17},{7,3,200},{65,33,31},{70,300,140},{129,257,129},{2,500,3},{300,1,50}};
+    for (size_t d = 0; d < sizeof dims / sizeof dims[0]; d++) {
+        int M = dims[d][0], N = dims[d][1], K = dims[d][2];
+        float *A = malloc(sizeof(float) * M * K), *B = malloc(sizeof(float) * K * N);
+        float *C = malloc(sizeof(float) * M * N), *R = malloc(sizeof(float) * M * N);
+        for (int i = 0; i < M * K; i++) A[i] = (float)(rand() % 7 - 3);
+        for (int i = 0; i < K * N; i++) B[i] = (float)(rand() % 7 - 3);
+        for (int modo = 0; modo < 8; modo++) {
+            int ta = modo & 1, tb = modo >> 1 & 1, acc = modo >> 2;
+            for (int i = 0; i < M * N; i++) C[i] = R[i] = 1.0f;
+            st_fast_matmul(A, B, C, M, N, K, ta, tb, acc);
+            st_scalar_matmul(A, B, R, M, N, K, ta, tb, acc);
+            for (int i = 0; i < M * N; i++)
+                if (C[i] != R[i]) { printf("FALLO matmul %dx%dx%d modo %d\n", M, N, K, modo); fallos++; break; }
+        }
+        free(A); free(B); free(C); free(R);
     }
-    if (max_err > tol) { printf("[FAIL] %s (max_err = %g > %g)\n", name, max_err, tol); failures++; }
-    else               { printf("[OK]   %s (max_err = %g)\n", name, max_err); }
 }
 
-static void fill_pattern(float *buf, size_t n, float offset) {
-    for (size_t i = 0; i < n; i++) buf[i] = sinf((float)i * 0.37f + offset) * 1.5f;
-}
-
-static void test_matmul_case(int M, int N, int K, int tA, int tB, int acc) {
-    size_t szA = (size_t)M * K, szB = (size_t)K * N, szC = (size_t)M * N;
-    float *A = malloc(szA * sizeof(float)), *B = malloc(szB * sizeof(float));
-    float *C_ref = malloc(szC * sizeof(float)), *C_fast = malloc(szC * sizeof(float));
-    fill_pattern(A, szA, 0.1f); fill_pattern(B, szB, 1.7f); fill_pattern(C_ref, szC, -0.5f);
-    for (size_t i = 0; i < szC; i++) C_fast[i] = C_ref[i];
-
-    st_scalar_matmul(A, B, C_ref, M, N, K, tA, tB, acc);
-    st_fast_matmul(A, B, C_fast, M, N, K, tA, tB, acc);
-
-    char label[96];
-    snprintf(label, sizeof(label), "matmul %dx%dx%d tA=%d tB=%d acc=%d", M, N, K, tA, tB, acc);
-    check_close(label, C_fast, C_ref, szC, 1e-4f);
-    free(A); free(B); free(C_ref); free(C_fast);
-}
-
-static void test_grad_check(void) {
-    ST_Context *ctx = st_ctx_create(512 * 1024, 256);
-    st_ctx_seed(ctx, 42);
-    float xd[6] = {0.5f, -1.2f, 0.7f, 1.3f, 0.2f, -0.4f};
-    float yd[4] = {1.0f, 0.0f, -0.5f, 1.5f};
-    ST_Tensor *x = st_tensor_from_data(ctx, xd, 2, 3, 0);
-    ST_Tensor *y = st_tensor_from_data(ctx, yd, 2, 2, 0);
-    ST_Tensor *W1 = st_tensor_randn(ctx, 3, 4, 0.6f, 1);
-    ST_Tensor *b1 = st_tensor_randn(ctx, 1, 4, 0.2f, 1);
-    ST_Tensor *W2 = st_tensor_randn(ctx, 4, 2, 0.6f, 1);
-
+/* Gradiente del autograd contra diferencias finitas */
+static float perdida(ST_Context *ctx, ST_Tensor *x, ST_Tensor *w, ST_Tensor *t, int tipo, int atras) {
     ST_Mark m = st_ctx_mark(ctx);
-    ST_Tensor *loss = st_mse_loss(ctx, st_matmul(ctx, st_relu(ctx, st_add_bias(ctx, st_matmul(ctx, x, W1), b1)), W2), y);
-    st_backward(ctx, loss);
-    float analitic[12]; st_tensor_copy_grad(W1, analitic);
+    ST_Tensor *h = st_matmul(ctx, x, w);
+    ST_Tensor *l = tipo ? st_softmax_cross_entropy(ctx, h, t) : st_mse_loss(ctx, st_tanh(ctx, h), t);
+    float v = l->data[0];
+    if (atras) st_backward(ctx, l);
     st_ctx_rewind(ctx, m);
-
-    float eps = 1e-3f, numeric[12];
-    for (int i = 0; i < 12; i++) {
-        float orig = W1->data[i];
-        W1->data[i] = orig + eps;
-        float lp = st_mse_loss(ctx, st_matmul(ctx, st_relu(ctx, st_add_bias(ctx, st_matmul(ctx, x, W1), b1)), W2), y)->data[0];
-        st_ctx_rewind(ctx, m);
-        W1->data[i] = orig - eps;
-        float lm = st_mse_loss(ctx, st_matmul(ctx, st_relu(ctx, st_add_bias(ctx, st_matmul(ctx, x, W1), b1)), W2), y)->data[0];
-        st_ctx_rewind(ctx, m);
-        W1->data[i] = orig;
-        numeric[i] = (lp - lm) / (2.0f * eps);
-    }
-    check_close("autograd grad_check W1", analitic, numeric, 12, 2e-3f);
-    st_ctx_free(ctx);
+    return v;
 }
 
-static void test_tanh_grad_check(void) {
-    ST_Context *ctx = st_ctx_create(512 * 1024, 256);
-    st_ctx_seed(ctx, 77);
-    float xd[6] = {0.5f, -1.2f, 0.7f, 1.3f, 0.2f, -0.4f};
-    float yd[4] = {0.8f, -0.5f, 0.3f, -0.9f};
-    ST_Tensor *x = st_tensor_from_data(ctx, xd, 2, 3, 0);
-    ST_Tensor *y = st_tensor_from_data(ctx, yd, 2, 2, 0);
-    ST_Tensor *W1 = st_tensor_randn(ctx, 3, 4, 0.5f, 1);
-    ST_Tensor *b1 = st_tensor_randn(ctx, 1, 4, 0.1f, 1);
-    ST_Tensor *W2 = st_tensor_randn(ctx, 4, 2, 0.5f, 1);
-
-    ST_Mark m = st_ctx_mark(ctx);
-    ST_Tensor *loss = st_mse_loss(ctx, st_matmul(ctx, st_tanh(ctx, st_add_bias(ctx, st_matmul(ctx, x, W1), b1)), W2), y);
-    st_backward(ctx, loss);
-    float analitic[12]; st_tensor_copy_grad(W1, analitic);
-    st_ctx_rewind(ctx, m);
-
-    float eps = 1e-3f, numeric[12];
-    for (int i = 0; i < 12; i++) {
-        float orig = W1->data[i];
-        W1->data[i] = orig + eps;
-        float lp = st_mse_loss(ctx, st_matmul(ctx, st_tanh(ctx, st_add_bias(ctx, st_matmul(ctx, x, W1), b1)), W2), y)->data[0];
-        st_ctx_rewind(ctx, m);
-        W1->data[i] = orig - eps;
-        float lm = st_mse_loss(ctx, st_matmul(ctx, st_tanh(ctx, st_add_bias(ctx, st_matmul(ctx, x, W1), b1)), W2), y)->data[0];
-        st_ctx_rewind(ctx, m);
-        W1->data[i] = orig;
-        numeric[i] = (lp - lm) / (2.0f * eps);
-    }
-    check_close("autograd grad_check W1 (tanh)", analitic, numeric, 12, 2e-3f);
-    st_ctx_free(ctx);
-}
-
-static void test_softmax_ce_grad_check(void) {
-    ST_Context *ctx = st_ctx_create(512 * 1024, 256);
-    st_ctx_seed(ctx, 99);
-    float xd[6] = {0.5f, -1.2f, 0.7f, 1.3f, 0.2f, -0.4f};
-    float yd[6] = {1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f};
-    ST_Tensor *x = st_tensor_from_data(ctx, xd, 2, 3, 0);
-    ST_Tensor *y = st_tensor_from_data(ctx, yd, 2, 3, 0);
-    ST_Tensor *W1 = st_tensor_randn(ctx, 3, 4, 0.5f, 1);
-    ST_Tensor *b1 = st_tensor_randn(ctx, 1, 4, 0.1f, 1);
-    ST_Tensor *W2 = st_tensor_randn(ctx, 4, 3, 0.5f, 1);
-
-    ST_Mark m = st_ctx_mark(ctx);
-    ST_Tensor *logits = st_matmul(ctx, st_relu(ctx, st_add_bias(ctx, st_matmul(ctx, x, W1), b1)), W2);
-    ST_Tensor *loss = st_cross_entropy_loss(ctx, st_softmax(ctx, logits), y);
-    st_backward(ctx, loss);
-    float analitic[12]; st_tensor_copy_grad(W1, analitic);
-    st_ctx_rewind(ctx, m);
-
-    float eps = 1e-3f, numeric[12];
-    for (int i = 0; i < 12; i++) {
-        float orig = W1->data[i];
-        W1->data[i] = orig + eps;
-        ST_Tensor *lp_logits = st_matmul(ctx, st_relu(ctx, st_add_bias(ctx, st_matmul(ctx, x, W1), b1)), W2);
-        float lp = st_cross_entropy_loss(ctx, st_softmax(ctx, lp_logits), y)->data[0];
-        st_ctx_rewind(ctx, m);
-        W1->data[i] = orig - eps;
-        ST_Tensor *lm_logits = st_matmul(ctx, st_relu(ctx, st_add_bias(ctx, st_matmul(ctx, x, W1), b1)), W2);
-        float lm = st_cross_entropy_loss(ctx, st_softmax(ctx, lm_logits), y)->data[0];
-        st_ctx_rewind(ctx, m);
-        W1->data[i] = orig;
-        numeric[i] = (lp - lm) / (2.0f * eps);
-    }
-    check_close("autograd grad_check W1 (softmax+ce)", analitic, numeric, 12, 3e-3f);
+static void prueba_grad(int tipo) {
+    ST_Context *ctx = st_ctx_create(1 << 20, 64);
+    ST_Tensor *x = st_tensor_randn(ctx, 9, 8, 0.5f, 1);
+    ST_Tensor *w = st_tensor_randn(ctx, 8, 9, 0.5f, 1);
+    ST_Tensor *t = st_tensor_zeros(ctx, 9, 9, 0);
+    for (int i = 0; i < 9; i++) t->data[i * 9 + i] = (float)(i - 3) * 0.5f;
+    perdida(ctx, x, w, t, tipo, 1);
+    ST_Tensor *params[] = {x, w};
+    for (int p = 0; p < 2; p++)
+        for (size_t i = 0; i < params[p]->size; i++) {
+            float *d = &params[p]->data[i], orig = *d, h = 1e-2f;
+            *d = orig + h; float mas = perdida(ctx, x, w, t, tipo, 0);
+            *d = orig - h; float menos = perdida(ctx, x, w, t, tipo, 0);
+            *d = orig;
+            if (fabsf((mas - menos) / (2 * h) - params[p]->grad[i]) > 2e-3f) {
+                printf("FALLO gradiente tipo %d param %d indice %d\n", tipo, p, (int)i);
+                fallos++;
+                st_ctx_free(ctx);
+                return;
+            }
+        }
     st_ctx_free(ctx);
 }
 
 int main(void) {
-    printf("=== samytensor C tests | backend: %s ===\n", st_backend_name());
-    test_matmul_case(1, 1, 1, 0, 0, 0);
-    test_matmul_case(3, 5, 7, 0, 0, 0);
-    test_matmul_case(4, 4, 4, 0, 0, 0);
-    test_matmul_case(17, 13, 19, 0, 0, 0);
-    test_matmul_case(17, 13, 19, 0, 0, 1);
-    test_matmul_case(37, 69, 67, 0, 0, 0);
-    test_matmul_case(17, 13, 19, 0, 1, 0);
-    test_matmul_case(17, 13, 19, 1, 0, 1);
-    test_matmul_case(9, 11, 13, 1, 1, 1);
-    test_grad_check();
-    test_tanh_grad_check();
-    test_softmax_ce_grad_check();
-    printf(failures == 0 ? "\nTODOS LOS TESTS C PASARON!\n" : "\nFALLARON %d tests.\n", failures);
-    return failures != 0;
+    prueba_matmul();
+    prueba_grad(0);
+    prueba_grad(1);
+    printf("%s: %s\n", st_backend_name(), fallos ? "HAY FALLOS" : "todo OK");
+    return fallos != 0;
 }

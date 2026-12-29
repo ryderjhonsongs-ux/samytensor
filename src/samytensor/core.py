@@ -56,9 +56,9 @@ def _bind_sigs(lib: ctypes.CDLL) -> None:
         "st_backend_name": ([], ctypes.c_char_p),
         "st_has_neon": ([], c_int),
         "st_has_fma": ([], c_int),
-        "st_ctx_create": ([c_size_t, c_int], void_p),
+        "st_ctx_create": ([c_size_t, c_size_t], void_p),
         "st_ctx_free": ([void_p], None),
-        "st_ctx_seed": ([void_p, ctypes.c_uint64], None),
+        "st_ctx_seed": ([void_p, ctypes.c_uint32], None),
         "st_ctx_arena_used": ([void_p], c_size_t),
         "st_ctx_arena_cap": ([void_p], c_size_t),
         "st_ctx_mark": ([void_p], _STMark),
@@ -79,6 +79,8 @@ def _bind_sigs(lib: ctypes.CDLL) -> None:
         "st_softmax": ([void_p, _TensorPtr], _TensorPtr),
         "st_cross_entropy_loss": ([void_p, _TensorPtr, _TensorPtr], _TensorPtr),
         "st_mse_loss": ([void_p, _TensorPtr, _TensorPtr], _TensorPtr),
+        "st_tensor_set_data": ([_TensorPtr, ctypes.POINTER(c_float)], None),
+        "st_softmax_cross_entropy": ([void_p, _TensorPtr, _TensorPtr], _TensorPtr),
         "st_backward": ([void_p, _TensorPtr], c_int),
         "st_sgd_step": ([_TensorPtr, c_float], None),
         "st_adamw_create": ([c_size_t, c_float, c_float, c_float, c_float], void_p),
@@ -259,6 +261,23 @@ class Tensor:
         target._check_alive()
         return self._wrap(_LIB.st_cross_entropy_loss(self.ctx._ptr, self._ptr, target._ptr), "cross_entropy")
 
+    def softmax_cross_entropy(self, target: Tensor) -> Tensor:
+        """Recibe logits (sin softmax)."""
+        self._check_alive()
+        target._check_alive()
+        return self._wrap(
+            _LIB.st_softmax_cross_entropy(self.ctx._ptr, self._ptr, target._ptr),
+            "softmax_cross_entropy",
+        )
+
+    def set_data(self, data: Sequence) -> None:
+        """Copia valores nuevos en el mismo tensor, sin gastar arena."""
+        self._check_alive()
+        rows, cols, flat = _flatten_2d(data)
+        if (rows, cols) != self.shape:
+            raise ValueError(f"Forma {(rows, cols)} distinta de {self.shape}.")
+        _LIB.st_tensor_set_data(self._ptr, (ctypes.c_float * len(flat))(*flat))
+
     def mse(self, target: Tensor) -> Tensor:
         self._check_alive()
         target._check_alive()
@@ -343,5 +362,5 @@ class AdamW:
 
     def step(self) -> None:
         for t, st in zip(self.params, self._states):
-            t.sgd(0.0) if False else None
+            t._check_alive()
             _LIB.st_adamw_step(st, t._ptr, self.lr)
