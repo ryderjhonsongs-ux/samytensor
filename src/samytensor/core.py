@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ctypes
+from array import array
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator, List, Sequence, Union
@@ -118,6 +119,35 @@ def _flatten_2d(data: Sequence) -> tuple[int, int, List[float]]:
     return 1, len(data), [float(x) for x in data]
 
 
+def _buffer_2d(data) -> tuple[int, int, memoryview] | None:
+    """Vista en bytes float32 de un buffer (array, memoryview, NumPy...).
+
+    Devuelve (filas, columnas, bytes), o None si data no es un buffer y debe
+    tratarse como lista. Si ya es float32 contiguo no copia los datos.
+    """
+    if isinstance(data, (list, tuple, bytes, bytearray)):
+        return None
+    try:
+        mv = memoryview(data)
+    except TypeError:
+        return None
+    if mv.ndim not in (1, 2):
+        raise ValueError("El buffer debe tener 1 o 2 dimensiones.")
+    if 0 in mv.shape:
+        raise ValueError("Los datos del tensor no pueden estar vacios.")
+    rows, cols = (1, mv.shape[0]) if mv.ndim == 1 else mv.shape
+    if mv.format == "f" and mv.c_contiguous:
+        return rows, cols, mv.cast("B")
+    # Otro tipo (float64, enteros...) o no contiguo: se convierte una vez
+    try:
+        valores = mv.tolist()
+    except NotImplementedError:
+        raise ValueError(f"Formato de buffer no soportado: {mv.format!r}") from None
+    if mv.ndim == 2:
+        valores = [v for fila in valores for v in fila]
+    return rows, cols, memoryview(array("f", valores)).cast("B")
+
+
 class Context:
     def __init__(self, arena_bytes: int = 2 * 1024 * 1024, max_ops: int = 4096) -> None:
         self._ptr = _LIB.st_ctx_create(arena_bytes, max_ops)
@@ -169,8 +199,24 @@ class Context:
         return self._alloc_tensor(ptr, ephemeral=ephemeral)
 
     def tensor(self, data: Sequence, requires_grad: bool = False, ephemeral: bool = False) -> Tensor:
+        buf = _buffer_2d(data)
+        if buf is not None:
+            return self._tensor_de_bytes(*buf, requires_grad=requires_grad, ephemeral=ephemeral)
         rows, cols, flat = _flatten_2d(data)
         arr = (ctypes.c_float * len(flat))(*flat)
+        ptr = _LIB.st_tensor_from_data(self._ptr, arr, rows, cols, int(requires_grad))
+        return self._alloc_tensor(ptr, ephemeral=ephemeral)
+
+    def _tensor_de_bytes(
+        self, rows: int, cols: int, crudo, requires_grad: bool = False, ephemeral: bool = False
+    ) -> Tensor:
+        """Crea un tensor desde bytes float32. La arena recibe su propia copia."""
+        tipo = ctypes.c_float * (rows * cols)
+        # from_buffer evita una copia intermedia, pero exige un buffer escribible
+        if memoryview(crudo).readonly:
+            arr = tipo.from_buffer_copy(crudo)
+        else:
+            arr = tipo.from_buffer(crudo)
         ptr = _LIB.st_tensor_from_data(self._ptr, arr, rows, cols, int(requires_grad))
         return self._alloc_tensor(ptr, ephemeral=ephemeral)
 

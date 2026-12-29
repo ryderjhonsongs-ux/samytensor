@@ -4,7 +4,7 @@ import json
 import random
 from pathlib import Path
 
-from .core import AdamW, Context, Tensor
+from .core import AdamW, Context, Tensor, _buffer_2d
 
 _ACT_MAP = {
     "tanh": "tanh",
@@ -174,7 +174,9 @@ class Red:
         lote: int | None = None,
     ) -> float:
         """perdida: "mse" o "cruzada" (la ultima capa debe ser softmax).
-        lote: tamano de mini-lote; se mezclan los datos en cada vuelta."""
+        lote: tamano de mini-lote; se mezclan los datos en cada vuelta.
+        x_datos e y_datos: listas de listas, o buffers de 2 dimensiones
+        (memoryview, NumPy). Con float32 no se crean listas intermedias."""
         opt_name = optimizador.lower()
         if opt_name not in ("adamw", "sgd"):
             raise ValueError("optimizador debe ser 'adamw' o 'sgd'")
@@ -186,6 +188,8 @@ class Red:
             raise ValueError("x_datos e y_datos deben tener el mismo numero de filas")
         if lote is not None and lote < 1:
             raise ValueError("lote debe ser 1 o mas")
+        x_buf = self._preparar_buffer(x_datos)
+        y_buf = self._preparar_buffer(y_datos)
         n = len(x_datos)
         lote = n if lote is None else min(lote, n)
         self._asegurar_capacidad(lote)
@@ -208,8 +212,8 @@ class Red:
                 parte = indices[ini : ini + lote]
                 # Todo se crea dentro del paso: la arena se recicla
                 with self.ctx.step():
-                    x_t = self.ctx.tensor([x_datos[i] for i in parte], ephemeral=True)
-                    y_t = self.ctx.tensor([y_datos[i] for i in parte], ephemeral=True)
+                    x_t = self._tensor_lote(x_datos, x_buf, parte)
+                    y_t = self._tensor_lote(y_datos, y_buf, parte)
                     self._limpiar_gradientes()
                     if perdida == "cruzada":
                         loss_t = self._forward_en_paso(x_t, logits=True).softmax_cross_entropy(y_t)
@@ -223,6 +227,24 @@ class Red:
                         for p in self.params:
                             p.sgd(taza)
         return ultimo_loss
+
+    @staticmethod
+    def _preparar_buffer(datos):
+        buf = _buffer_2d(datos)
+        if buf is not None and memoryview(datos).ndim != 2:
+            raise ValueError("Para entrenar, el buffer debe tener 2 dimensiones (filas, columnas)")
+        return buf
+
+    def _tensor_lote(self, datos, buf, parte: list[int]) -> Tensor:
+        if buf is None:
+            return self.ctx.tensor([datos[i] for i in parte], ephemeral=True)
+        filas, cols, crudo = buf
+        ancho = cols * 4
+        if len(parte) == filas and parte == list(range(filas)):
+            elegido = crudo  # lote completo en orden: no hace falta reunir filas
+        else:
+            elegido = bytearray().join(crudo[i * ancho : (i + 1) * ancho] for i in parte)
+        return self.ctx._tensor_de_bytes(len(parte), cols, elegido, ephemeral=True)
 
     def predecir(self, x_datos: list[list[float]]) -> list[list[float]]:
         self._asegurar_capacidad(len(x_datos))

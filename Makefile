@@ -23,6 +23,7 @@ test-c:
 test-py: $(LIB_SO)
 	PYTHONPATH=src python3 tests/test_basico.py
 	PYTHONPATH=src python3 tests/test_nuevo.py
+	PYTHONPATH=src python3 tests/test_buffers.py
 
 test: test-c test-py
 

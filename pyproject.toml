@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "samytensor"
-version = "0.2.0"
+version = "0.3.0"
 description = "Motor de tensores en C11 y ensamblador, con autograd y aprendizaje por refuerzo, sin dependencias"
 readme = "README.md"
 requires-python = ">=3.9"
@@ -31,6 +31,7 @@ classifiers = [
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
 dependencies = []

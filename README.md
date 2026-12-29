@@ -27,7 +27,7 @@ En Termux:
 
 ```bash
 pkg install python clang
-pip install samytensor-0.2.0.tar.gz
+pip install samytensor
 ```
 
 Desde el código fuente:
@@ -92,6 +92,25 @@ red = Red([2, 8, 2], ["tanh", "softmax"])
 red.entrenar(x, y, vueltas=300, taza=0.05, perdida="cruzada")
 print(red.predecir(x))                  # probabilidades
 ```
+
+### Datos sin listas (buffers)
+
+`entrenar` y `predecir` también aceptan buffers de 2 dimensiones. Con datos `float32` gastan menos memoria y tardan menos. No hace falta NumPy:
+
+```python
+from array import array
+from samytensor import Red
+
+plano = array("f", [0, 0, 0, 1, 1, 0, 1, 1])
+x = memoryview(plano).cast("B").cast("f", [4, 2])   # 4 filas, 2 columnas
+y = [[0], [1], [1], [0]]                            # las listas siguen sirviendo
+
+red = Red([2, 8, 1])
+red.entrenar(x, y, vueltas=2000, taza=0.05)
+print(red.predecir(x))
+```
+
+Un arreglo de NumPy se pasa tal cual; si no es `float32`, se convierte una vez. Para medirlo en tu equipo: `python bench/medir.py`.
 
 ### Guardar y cargar
 
@@ -195,6 +214,24 @@ Los tensores son de 2 dimensiones y `float32`.
 | ARMv7 | NEON |
 | Otras | C portable |
 
+### Dónde se ha probado
+
+| Entorno | Versión | Resultado |
+|---|---|---|
+| Teléfono Android ARMv7, Termux, Python 3.14 (compilada con whlbuilder) | 0.2.0 | Todas las pruebas de Python pasaron con `ASM ARMv7 NEON` |
+| Teléfono Android ARMv7, Termux, Python 3.14.10 | 0.3.0 | `tests/test_buffers.py` pasó con `ASM ARMv7 NEON` |
+| ARMv7 emulado (QEMU), Python 3.12 | 0.3.0 | Pruebas en C y Python pasadas |
+| Linux x86_64, Python 3.9 y 3.13 | 0.3.0 | Pruebas de Python pasadas |
+
+### Rendimiento en un teléfono
+
+Android ARMv7 (8 núcleos), Python 3.14.10, red `[784, 256, 10]`, 2000 muestras, lote 128, mediana de 3, con `python bench/medir.py`:
+
+| Entrada | 1 vuelta | Predecir | RAM pico |
+|---|---|---|---|
+| Listas | 5.64 s | 4.98 s | 86 MB |
+| Buffers | 0.86 s | 0.33 s | 42 MB |
+
 Para ver cuál se está usando:
 
 ```python
@@ -213,6 +250,7 @@ Opciones de compilación (variables de entorno):
 make lib      # compila la librería
 make test     # pruebas en C y Python
 make bench    # mide matmul
+python bench/medir.py   # mide Red: tiempos y memoria
 ```
 
 `make` usa `clang`; para GCC: `make test CC=gcc`.
@@ -242,8 +280,8 @@ tests/  bench/            pruebas y mediciones
 
 - Solo CPU y capas densas: no hay GPU, convoluciones, dropout ni normalización.
 - Pensado para redes pequeñas y medianas.
-- Android: los kernels compilan, pero falta probarlos en un teléfono.
-- ARM y x86 de 32 bits se probaron emulados, solo con las pruebas en C.
+- La velocidad en teléfono se midió en un solo equipo ARMv7.
+- x86 de 32 bits se probó emulado, solo con las pruebas en C.
 
 ## Licencia
 
