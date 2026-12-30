@@ -43,7 +43,11 @@ typedef enum {
     ST_OP_SOFTMAX,
     ST_OP_MSE,
     ST_OP_CROSS_ENTROPY,
-    ST_OP_SOFTMAX_CE
+    ST_OP_SOFTMAX_CE,
+    ST_OP_FILAS,
+    ST_OP_NORMA,
+    ST_OP_ESCALA,
+    ST_OP_ATENCION
 } ST_OpType;
 
 typedef struct {
@@ -51,6 +55,8 @@ typedef struct {
     ST_Tensor *a;
     ST_Tensor *b;
     ST_Tensor *out;
+    int        p1;
+    int        p2;
 } ST_TapeNode;
 
 typedef struct {
@@ -96,6 +102,14 @@ ST_Tensor *st_mse_loss(ST_Context *ctx, ST_Tensor *pred, ST_Tensor *target);
 ST_Tensor *st_cross_entropy_loss(ST_Context *ctx, ST_Tensor *probs, ST_Tensor *target);
 
 ST_Tensor *st_softmax_cross_entropy(ST_Context *ctx, ST_Tensor *logits, ST_Tensor *target);
+
+ST_Tensor *st_filas(ST_Context *ctx, ST_Tensor *tabla, ST_Tensor *indices);
+ST_Tensor *st_norma(ST_Context *ctx, ST_Tensor *a);
+ST_Tensor *st_escalar_columnas(ST_Context *ctx, ST_Tensor *a, ST_Tensor *g);
+ST_Tensor *st_atencion(ST_Context *ctx, ST_Tensor *qkv, int cabezas, int bloque);
+ST_Tensor *st_matmul_i8(ST_Context *ctx, ST_Tensor *a, const int8_t *pesos,
+                        const float *escalas, int k, int n);
+int st_backward_transformer(ST_TapeNode *nodo);
 
 int  st_backward(ST_Context *ctx, ST_Tensor *loss);
 void st_sgd_step(ST_Tensor *param, float lr);

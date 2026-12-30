@@ -162,6 +162,42 @@ Hereda de `Entorno` y define:
 
 `terminado` significa que el juego acabó de verdad. El límite de pasos ya lo controla `max_pasos`.
 
+## Transformers
+
+Un GPT pequeño que aprende letra por letra:
+
+```python
+from samytensor.transformers import MiniGPT
+
+texto = "la tortuga lee y la rana nada. " * 20
+gpt = MiniGPT.desde_texto(texto, bloque=24, dim=32)
+gpt.entrenar(texto, pasos=250, lote=8, taza=0.005, cada=50)
+print(gpt.generar("la tortuga ", 40, temperatura=0))
+
+gpt.guardar("gpt.json")
+otra = MiniGPT.abrir("gpt.json")
+```
+
+| Parámetro | Qué es | Por defecto |
+|---|---|---|
+| `bloque` | Cuántas letras mira hacia atrás | 32 |
+| `dim` | Tamaño de cada letra por dentro (divisible entre `cabezas`) | 64 |
+| `cabezas` | Cabezas de atención | 4 |
+| `capas` | Bloques apilados | 2 |
+
+Es un modelo para aprender y experimentar: con textos cortos, los memoriza. `gpt.cuantizar()` pasa las matrices a int8 para generar; en x86_64 es más lento que float32, así que mídelo en tu equipo.
+
+## Hilos
+
+```python
+from samytensor import hilos
+
+print(hilos())   # cuántos se usan
+hilos(2)         # cambiarlos
+```
+
+También con la variable `SAMYTENSOR_HILOS`. Más hilos no siempre es más rápido: mídelo con `python bench/medir_gpt.py`.
+
 ## API de bajo nivel
 
 ```python
@@ -196,7 +232,7 @@ Crea los datos y pesos **fuera** de `ctx.step()`. Los resultados de operaciones 
 | Grupo | Disponible |
 |---|---|
 | Crear | `ctx.tensor`, `ctx.zeros`, `ctx.randn` |
-| Operaciones | `+`, `*`, `@`, `add_bias`, `relu`, `tanh`, `sigmoid`, `softmax` |
+| Operaciones | `+`, `*`, `@`, `add_bias`, `filas`, `norma`, `escalar_columnas`, `atencion`, `relu`, `tanh`, `sigmoid`, `softmax` |
 | Pérdidas | `mse`, `cross_entropy` (recibe probabilidades), `softmax_cross_entropy` (recibe logits) |
 | Gradientes | `backward`, `grad`, `zero_grad`, `sgd` |
 | Leer y escribir | `item`, `to_list`, `set_data`, `shape`, `size` |
@@ -220,6 +256,7 @@ Los tensores son de 2 dimensiones y `float32`.
 |---|---|---|
 | Teléfono Android ARMv7, Termux, Python 3.14 (compilada con whlbuilder) | 0.2.0 | Todas las pruebas de Python pasaron con `ASM ARMv7 NEON` |
 | Teléfono Android ARMv7, Termux, Python 3.14.10 | 0.3.0 | `tests/test_buffers.py` pasó con `ASM ARMv7 NEON` |
+| ARMv7 emulado (QEMU), Python 3.12 | 0.4.0 | Pruebas en C y Python pasadas |
 | ARMv7 emulado (QEMU), Python 3.12 | 0.3.0 | Pruebas en C y Python pasadas |
 | Linux x86_64, Python 3.9 y 3.13 | 0.3.0 | Pruebas de Python pasadas |
 
@@ -278,7 +315,8 @@ tests/  bench/            pruebas y mediciones
 
 ## Limitaciones
 
-- Solo CPU y capas densas: no hay GPU, convoluciones, dropout ni normalización.
+- Solo CPU: no hay GPU, convoluciones ni dropout.
+- `MiniGPT` recalcula todo el bloque por cada letra (sin caché KV).
 - Pensado para redes pequeñas y medianas.
 - La velocidad en teléfono se midió en un solo equipo ARMv7.
 - x86 de 32 bits se probó emulado, solo con las pruebas en C.

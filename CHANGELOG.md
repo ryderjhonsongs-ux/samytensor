@@ -1,5 +1,19 @@
 # Cambios
 
+## 0.4.0
+
+### Nuevo
+- `matmul` y la atención reparten el trabajo entre hilos. `hilos(n)` o `SAMYTENSOR_HILOS` cambian la cantidad (por defecto, hasta 4).
+- Operaciones para transformers, con gradiente: `filas` (embedding), `norma`, `escalar_columnas` y `atencion` (causal, varias cabezas).
+- `samytensor.transformers.MiniGPT`: entrena con un texto y escribe.
+- int8 para generar: `MiniGPT.cuantizar()`.
+- `tests/test_transformer.py` y `bench/medir_gpt.py`.
+
+### A tener en cuenta
+- La 0.4.0 se probó en x86_64 y en ARMv7 emulado. Falta medirla en un teléfono.
+- En x86_64, int8 genera más lento que float32.
+- Windows sigue en un solo hilo.
+
 ## 0.3.0
 
 ### Nuevo

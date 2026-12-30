@@ -83,6 +83,13 @@ def _bind_sigs(lib: ctypes.CDLL) -> None:
         "st_tensor_set_data": ([_TensorPtr, ctypes.POINTER(c_float)], None),
         "st_softmax_cross_entropy": ([void_p, _TensorPtr, _TensorPtr], _TensorPtr),
         "st_backward": ([void_p, _TensorPtr], c_int),
+        "st_filas": ([void_p, _TensorPtr, _TensorPtr], _TensorPtr),
+        "st_norma": ([void_p, _TensorPtr], _TensorPtr),
+        "st_escalar_columnas": ([void_p, _TensorPtr, _TensorPtr], _TensorPtr),
+        "st_atencion": ([void_p, _TensorPtr, c_int, c_int], _TensorPtr),
+        "st_matmul_i8": ([void_p, _TensorPtr, void_p, ctypes.POINTER(c_float), c_int, c_int], _TensorPtr),
+        "st_set_hilos": ([c_int], None),
+        "st_get_hilos": ([], c_int),
         "st_sgd_step": ([_TensorPtr, c_float], None),
         "st_adamw_create": ([c_size_t, c_float, c_float, c_float, c_float], void_p),
         "st_adamw_step": ([void_p, _TensorPtr, c_float], None),
@@ -103,6 +110,16 @@ def backend_info() -> dict[str, Union[str, bool]]:
         "neon": bool(_LIB.st_has_neon()),
         "fma": bool(_LIB.st_has_fma()),
     }
+
+
+def hilos(n: int | None = None) -> int:
+    """Cuantos hilos usan las operaciones grandes. Con n, cambia la cantidad.
+
+    Por defecto: los nucleos del equipo (maximo 4), o SAMYTENSOR_HILOS.
+    """
+    if n is not None:
+        _LIB.st_set_hilos(int(n))
+    return int(_LIB.st_get_hilos())
 
 
 def _flatten_2d(data: Sequence) -> tuple[int, int, List[float]]:
@@ -323,6 +340,27 @@ class Tensor:
         if (rows, cols) != self.shape:
             raise ValueError(f"Forma {(rows, cols)} distinta de {self.shape}.")
         _LIB.st_tensor_set_data(self._ptr, (ctypes.c_float * len(flat))(*flat))
+
+    def filas(self, indices: Sequence[int]) -> Tensor:
+        """Elige filas de esta tabla (embedding)."""
+        self._check_alive()
+        idx = self.ctx.tensor([list(indices)], ephemeral=True)
+        return self._wrap(_LIB.st_filas(self.ctx._ptr, self._ptr, idx._ptr), "filas")
+
+    def norma(self) -> Tensor:
+        """Normaliza cada fila: media 0 y varianza 1."""
+        self._check_alive()
+        return self._wrap(_LIB.st_norma(self.ctx._ptr, self._ptr), "norma")
+
+    def escalar_columnas(self, pesos: Tensor) -> Tensor:
+        self._check_alive()
+        pesos._check_alive()
+        return self._wrap(_LIB.st_escalar_columnas(self.ctx._ptr, self._ptr, pesos._ptr), "escalar_columnas")
+
+    def atencion(self, cabezas: int, bloque: int) -> Tensor:
+        """Atencion causal. self tiene columnas q, k, v; cada `bloque` filas son una secuencia."""
+        self._check_alive()
+        return self._wrap(_LIB.st_atencion(self.ctx._ptr, self._ptr, cabezas, bloque), "atencion")
 
     def mse(self, target: Tensor) -> Tensor:
         self._check_alive()

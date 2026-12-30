@@ -45,7 +45,7 @@ size_t st_ctx_tape_len(const ST_Context *ctx)   { return ctx ? ctx->tape_len : 0
 
 static int tape_push(ST_Context *ctx, ST_OpType op, ST_Tensor *a, ST_Tensor *b, ST_Tensor *out) {
     if (ctx->tape_len >= ctx->tape_cap) return 0;
-    ctx->nodes[ctx->tape_len++] = (ST_TapeNode){op, a, b, out};
+    ctx->nodes[ctx->tape_len++] = (ST_TapeNode){op, a, b, out, 0, 0};
     return 1;
 }
 
@@ -258,7 +258,9 @@ int st_backward(ST_Context *ctx, ST_Tensor *loss) {
             }
             break;
         }
-        default: break;
+        default:
+            if (st_backward_transformer(node) != 0) return -1;
+            break;
         }
     }
     return 0;

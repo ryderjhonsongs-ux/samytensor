@@ -16,6 +16,8 @@ c_sources = [
     "src/c/kernels_asm.c",
     "src/c/matmul.c",
     "src/c/autograd.c",
+    "src/c/hilos.c",
+    "src/c/transformer.c",
 ]
 
 macros = []
@@ -30,6 +32,8 @@ else:
     extra_compile_args = ["-std=c11", "-O3", "-fPIC", "-Wall", "-Wextra"]
     macros.append(("_POSIX_C_SOURCE", "200809L"))
     extra_link_args.append("-lm")
+    extra_compile_args.append("-pthread")
+    extra_link_args.append("-pthread")
     if IS_ARM32 and os.environ.get("SAMYTENSOR_NO_NEON") != "1":
         extra_compile_args.append("-mfpu=neon")
 

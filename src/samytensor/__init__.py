@@ -1,4 +1,4 @@
-from .core import AdamW, Context, Tensor, backend_info
+from .core import AdamW, Context, Tensor, backend_info, hilos
 from .io import load_weights, save_weights
 
 __all__ = [
@@ -6,6 +6,7 @@ __all__ = [
     "Context",
     "Tensor",
     "backend_info",
+    "hilos",
     "load_weights",
     "save_weights",
 ]
