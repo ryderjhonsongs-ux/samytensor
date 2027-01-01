@@ -303,6 +303,17 @@ class Tensor:
         other._check_alive()
         return self._wrap(_LIB.st_matmul(self.ctx._ptr, self._ptr, other._ptr), "matmul")
 
+    def __truediv__(self, numero: float) -> Tensor:
+        self._check_alive()
+        filas, cols = self.shape
+        escala = self.ctx.tensor([[1 / numero] * cols] * filas, ephemeral=True)
+        return self * escala
+
+    def __str__(self) -> str:
+        return "\n".join(
+            "[" + ", ".join(f"{v:g}" for v in fila) + "]" for fila in self.to_list()
+        )
+
     def relu(self) -> Tensor:
         self._check_alive()
         return self._wrap(_LIB.st_relu(self.ctx._ptr, self._ptr), "relu")

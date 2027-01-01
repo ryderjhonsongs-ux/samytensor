@@ -1,5 +1,10 @@
 # Cambios
 
+## 0.4.1
+
+- Tensor / numero
+- print(tensor) muestra una fila por linea
+
 ## 0.4.0
 
 ### Nuevo
